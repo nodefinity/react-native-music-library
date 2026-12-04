@@ -100,6 +100,14 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-gradle-
 
+      - name: Run Android library unit tests
+        if: env.turbo_cache_hit != 1
+        env:
+          JAVA_OPTS: "-XX:MaxHeapSize=6g"
+        run: |
+          cd example/android
+          ./gradlew :nodefinity_react-native-music-library:testDebugUnitTest --no-daemon --console=plain
+
       - name: Build example for Android
         env:
           JAVA_OPTS: "-XX:MaxHeapSize=6g"
@@ -133,6 +141,12 @@ jobs:
             echo "turbo_cache_hit=1" >> $GITHUB_ENV
           fi
 
+      - name: Compute iOS pod sources manifest
+        if: env.turbo_cache_hit != 1
+        run: |
+          IOS_POD_MANIFEST_HASH=$(find ios -type f | sort | shasum -a 256 | awk '{print $1}')
+          echo "ios_pod_manifest_hash=$IOS_POD_MANIFEST_HASH" >> $GITHUB_ENV
+
       - name: Restore cocoapods
         if: env.turbo_cache_hit != 1
         id: cocoapods-cache
@@ -140,7 +154,7 @@ jobs:
         with:
           path: |
             **/ios/Pods
-          key: ${{ runner.os }}-cocoapods-${{ hashFiles('example/ios/Podfile.lock') }}
+          key: ${{ runner.os }}-cocoapods-${{ hashFiles('example/ios/Podfile.lock', 'MusicLibrary.podspec') }}-${{ env.ios_pod_manifest_hash }}
           restore-keys: |
             ${{ runner.os }}-cocoapods-
 
@@ -157,7 +171,7 @@ jobs:
         with:
           path: |
             **/ios/Pods
-          key: ${{ steps.cocoapods-cache.outputs.cache-key }}
+          key: ${{ steps.cocoapods-cache.outputs.cache-primary-key }}
 
       - name: Build example for iOS
         run: |

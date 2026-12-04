@@ -1,6 +1,6 @@
 {
   "$schema": "https://turbo.build/schema.json",
-  "pipeline": {
+  "tasks": {
     "build:android": {
       "env": [
         "MUSIC_LIBRARY_ANDROID_ARCHITECTURES",
@@ -8,33 +8,41 @@
         "MUSIC_LIBRARY_EXAMPLE_VERSION_NAME",
         "ORG_GRADLE_PROJECT_newArchEnabled"
       ],
+      "passThroughEnv": [
+        "ANDROID_HOME",
+        "ANDROID_SDK_ROOT",
+        "JAVA_HOME",
+        "JAVA_OPTS"
+      ],
       "inputs": [
+        "$TURBO_ROOT$/package.json",
+        "$TURBO_ROOT$/android/**",
+        "!$TURBO_ROOT$/android/build/**",
+        "!$TURBO_ROOT$/android/app/build/**",
+        "$TURBO_ROOT$/src/**",
         "package.json",
-        "android",
-        "!android/build",
-        "src/*.ts",
-        "src/*.tsx",
-        "example/package.json",
-        "example/scripts",
-        "example/android",
-        "!example/android/.gradle",
-        "!example/android/build",
-        "!example/android/app/build"
+        "scripts/**",
+        "android/**",
+        "!android/.gradle/**",
+        "!android/.kotlin/**",
+        "!android/build/**",
+        "!android/app/build/**",
+        "!android/app/.cxx/**"
       ],
       "outputs": ["android/app/build/outputs/apk/**"]
     },
     "build:ios": {
       "env": ["RCT_NEW_ARCH_ENABLED"],
+      "passThroughEnv": ["DEVELOPER_DIR"],
       "inputs": [
+        "$TURBO_ROOT$/package.json",
+        "$TURBO_ROOT$/*.podspec",
+        "$TURBO_ROOT$/ios/**",
+        "$TURBO_ROOT$/src/**",
         "package.json",
-        "*.podspec",
-        "ios",
-        "src/*.ts",
-        "src/*.tsx",
-        "example/package.json",
-        "example/ios",
-        "!example/ios/build",
-        "!example/ios/Pods"
+        "ios/**",
+        "!ios/build/**",
+        "!ios/Pods/**"
       ],
       "outputs": []
     }
