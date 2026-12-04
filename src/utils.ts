@@ -2,25 +2,20 @@ import {
   TrackSortByObject,
   AlbumSortByObject,
   ArtistSortByObject,
-  type TrackOptions,
-  type AlbumOptions,
-  type ArtistOptions,
-  type InternalTrackOptions,
-  type InternalAlbumOptions,
-  type InternalArtistOptions,
-  type InternalSortByValue,
-  type SortByValue,
+} from './constants';
+import type {
+  TrackOptions,
+  AlbumOptions,
+  ArtistOptions,
+  InternalTrackOptions,
+  InternalAlbumOptions,
+  InternalArtistOptions,
+  InternalSortByValue,
+  SortByValue,
 } from './NativeMusicLibrary';
 
 type SortByType = 'track' | 'album' | 'artist';
 const MAX_CURSOR_ID = '18446744073709551615';
-
-export function arrayize<T>(item: T | T[]): T[] {
-  if (Array.isArray(item)) {
-    return item;
-  }
-  return item ? [item] : [];
-}
 
 export function checkSortBy(
   sortBy: unknown,
@@ -74,7 +69,7 @@ export function getId(
 
 /**
  * Parse sortBy to SortByValue[]
- * @param sortBy - SortByValue or SortByValue[]
+ * @param input - SortByValue or SortByValue[]
  * @returns SortByValue[]
  */
 export function normalizeSortBy<T extends string>(
@@ -158,10 +153,16 @@ export function getArtistOptions(
 
 function validateOptions(options: any): void {
   if (options.after != null && typeof options.after !== 'string') {
-    throw new Error('Option "after" must be a string!');
+    throw createOptionError(
+      'INVALID_CURSOR',
+      'Option "after" must be a string!'
+    );
   }
   if (options.first != null && typeof options.first !== 'number') {
-    throw new Error('Option "first" must be a number!');
+    throw createOptionError(
+      'INVALID_PAGE_SIZE',
+      'Option "first" must be a number!'
+    );
   }
   if (options.directory != null && typeof options.directory !== 'string') {
     throw new Error('Option "directory" must be a string!');

@@ -76,4 +76,24 @@ class CursorPageReaderTest {
     assertEquals(1, position)
     assertTrue(page.hasNextPage)
   }
+
+  @Test
+  fun reportsNoNextPageWhenRemainingRowsAreAllInvalid() {
+    val rows = listOf<String?>("artist-1", null, null)
+    var position = 0
+
+    val page = readCursorPage(
+      canReadFirst = true,
+      maxItems = 1,
+      readItem = { rows[position] },
+      moveToNext = {
+        position++
+        position < rows.size
+      },
+      isAfterLast = { position >= rows.size },
+    )
+
+    assertEquals(listOf("artist-1"), page.items)
+    assertFalse(page.hasNextPage)
+  }
 }

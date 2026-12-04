@@ -10,46 +10,119 @@ internal object AudioMetadataExtractor {
   fun extract(context: Context, source: TrackMetadataSource): TrackMetadata {
     var temporaryFile: File? = null
     return try {
-      val file = File.createTempFile(
-        "music-library-metadata-",
-        fileSuffix(source.displayName, source.mimeType),
-        context.cacheDir,
-      )
-      temporaryFile = file
-      val input = context.contentResolver.openInputStream(source.contentUri)
-        ?: return TrackMetadata(id = source.trackId)
-      input.use { stream ->
-        file.outputStream().use { output -> stream.copyTo(output) }
-      }
+      val audioFileHandle = resolveReadableFile(context, source) { created ->
+        temporaryFile = created
+      } ?: return source.libraryMetadata
 
-      val audioFile = AudioFileIO.read(file)
+      val audioFile = AudioFileIO.read(audioFileHandle)
       val header = audioFile.audioHeader
       val tag = audioFile.tag
 
-      TrackMetadata(
+      val embedded = TrackMetadata(
         id = source.trackId,
-        duration = header.trackLength.toDouble(),
-        bitrate = header.bitRateAsNumber,
-        sampleRate = header.sampleRateAsNumber,
-        channels = header.channels,
-        format = header.format,
-        title = tag?.getFirst(FieldKey.TITLE),
-        artist = tag?.getFirst(FieldKey.ARTIST),
-        album = tag?.getFirst(FieldKey.ALBUM),
-        year = tag?.getFirst(FieldKey.YEAR)?.toIntOrNull(),
-        genre = tag?.getFirst(FieldKey.GENRE),
-        track = tag?.getFirst(FieldKey.TRACK)?.toIntOrNull(),
-        disc = tag?.getFirst(FieldKey.DISC_NO)?.toIntOrNull(),
-        composer = tag?.getFirst(FieldKey.COMPOSER),
-        lyricist = tag?.getFirst(FieldKey.LYRICIST),
-        lyrics = tag?.getFirst(FieldKey.LYRICS),
-        albumArtist = tag?.getFirst(FieldKey.ALBUM_ARTIST),
-        comment = tag?.getFirst(FieldKey.COMMENT)
+        duration = header.trackLength.takeIf { it > 0 }?.toDouble(),
+        bitrate = header.bitRateAsNumber.takeIf { it > 0L },
+        sampleRate = header.sampleRateAsNumber.takeIf { it > 0 },
+        channels = normalizeChannels(header.channels),
+        format = nonEmpty(header.format),
+        title = nonEmpty(tag?.getFirst(FieldKey.TITLE)),
+        artist = nonEmpty(tag?.getFirst(FieldKey.ARTIST)),
+        album = nonEmpty(tag?.getFirst(FieldKey.ALBUM)),
+        year = parseLeadingInt(tag?.getFirst(FieldKey.YEAR)),
+        genre = nonEmpty(tag?.getFirst(FieldKey.GENRE)),
+        track = parseLeadingInt(tag?.getFirst(FieldKey.TRACK)),
+        disc = parseLeadingInt(tag?.getFirst(FieldKey.DISC_NO)),
+        composer = nonEmpty(tag?.getFirst(FieldKey.COMPOSER)),
+        lyricist = nonEmpty(tag?.getFirst(FieldKey.LYRICIST)),
+        lyrics = nonEmpty(tag?.getFirst(FieldKey.LYRICS)),
+        albumArtist = nonEmpty(tag?.getFirst(FieldKey.ALBUM_ARTIST)),
+        comment = nonEmpty(tag?.getFirst(FieldKey.COMMENT)),
       )
+
+      mergeMetadata(source.libraryMetadata, embedded)
     } catch (_: Exception) {
-      TrackMetadata(id = source.trackId)
+      source.libraryMetadata
     } finally {
       temporaryFile?.delete()
+    }
+  }
+
+  private fun resolveReadableFile(
+    context: Context,
+    source: TrackMetadataSource,
+    onTemporaryFile: (File) -> Unit,
+  ): File? {
+    val directPath = source.filePath
+    if (!directPath.isNullOrEmpty()) {
+      val directFile = File(directPath)
+      if (directFile.isFile && directFile.canRead()) {
+        return directFile
+      }
+    }
+
+    val input = context.contentResolver.openInputStream(source.contentUri) ?: return null
+    val tempFile = File.createTempFile(
+      "music-library-metadata-",
+      fileSuffix(source.displayName, source.mimeType),
+      context.cacheDir,
+    )
+    onTemporaryFile(tempFile)
+    input.use { stream ->
+      tempFile.outputStream().use { output -> stream.copyTo(output) }
+    }
+    return tempFile
+  }
+
+  internal fun mergeMetadata(
+    library: TrackMetadata,
+    embedded: TrackMetadata,
+  ): TrackMetadata {
+    return TrackMetadata(
+      id = library.id,
+      duration = library.duration ?: embedded.duration,
+      bitrate = embedded.bitrate ?: library.bitrate,
+      sampleRate = embedded.sampleRate ?: library.sampleRate,
+      channels = embedded.channels ?: library.channels,
+      format = embedded.format ?: library.format,
+      title = library.title ?: embedded.title,
+      artist = library.artist ?: embedded.artist,
+      album = library.album ?: embedded.album,
+      year = library.year ?: embedded.year,
+      genre = library.genre ?: embedded.genre,
+      track = library.track ?: embedded.track,
+      disc = library.disc ?: embedded.disc,
+      composer = library.composer ?: embedded.composer,
+      lyricist = library.lyricist ?: embedded.lyricist,
+      lyrics = library.lyrics ?: embedded.lyrics,
+      albumArtist = library.albumArtist ?: embedded.albumArtist,
+      comment = library.comment ?: embedded.comment,
+    )
+  }
+
+  internal fun nonEmpty(value: String?): String? {
+    if (value == null || value.isBlank()) {
+      return null
+    }
+    return value
+  }
+
+  internal fun parseLeadingInt(value: String?): Int? {
+    val leadingDigits = value
+      ?.substringBefore('/')
+      ?.trim()
+      ?.takeWhile { it.isDigit() }
+      ?.takeIf { it.isNotEmpty() }
+      ?: return null
+
+    return leadingDigits.toIntOrNull()?.takeIf { it > 0 }
+  }
+
+  internal fun normalizeChannels(value: String?): String? {
+    val trimmed = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return when (trimmed.lowercase()) {
+      "mono", "single channel" -> "1"
+      "stereo", "joint stereo", "dual mono", "dual channel" -> "2"
+      else -> trimmed
     }
   }
 

@@ -7,17 +7,12 @@ internal enum TrackQueryFilter {
   case artist(String)
 }
 
-internal enum TrackResourcePolicy {
-  case allowLibraryFallback
-  case requireAssetURL
-}
-
 internal enum TrackSortPolicy {
   case options([SortOption])
   case albumTrackNumber
 }
 
-internal class TrackQuery {
+internal enum TrackQuery {
   static func getPaginatedTracks(filter: TrackQueryFilter = .all, options: TrackOptions) throws -> PaginatedResult<Track> {
     var items = queryItems(filter: filter) ?? []
 
@@ -29,9 +24,7 @@ internal class TrackQuery {
       after: options.after,
       id: { "\($0.persistentID)" }
     )
-    let tracks = page.items.compactMap {
-      buildTrack(from: $0, resourcePolicy: .allowLibraryFallback)
-    }
+    let tracks = page.items.map { buildTrack(from: $0) }
 
     return PaginatedResult<Track>(
       items: tracks,
@@ -48,15 +41,15 @@ internal class TrackQuery {
 
     applySort(sortPolicy, to: &items)
 
-    return items.compactMap {
-      buildTrack(from: $0, resourcePolicy: .requireAssetURL)
-    }
+    return items.map { buildTrack(from: $0) }
   }
 
   private static func queryItems(filter: TrackQueryFilter) -> [MPMediaItem]? {
-    let query = MPMediaQuery.songs()
-    let predicates = filterPredicates(for: filter)
+    guard let predicates = filterPredicates(for: filter) else {
+      return []
+    }
 
+    let query = MPMediaQuery.songs()
     if !predicates.isEmpty {
       query.filterPredicates = Set(predicates)
     }
@@ -64,14 +57,17 @@ internal class TrackQuery {
     return query.items
   }
 
-  private static func filterPredicates(for filter: TrackQueryFilter) -> [MPMediaPropertyPredicate] {
+  private static func filterPredicates(for filter: TrackQueryFilter) -> [MPMediaPropertyPredicate]? {
     switch filter {
     case .all:
       return []
     case .album(let albumId):
+      guard let numericId = UInt64(albumId) else {
+        return nil
+      }
       return [
         MPMediaPropertyPredicate(
-          value: NSNumber(value: UInt64(albumId) ?? 0),
+          value: NSNumber(value: numericId),
           forProperty: MPMediaItemPropertyAlbumPersistentID
         ),
         MPMediaPropertyPredicate(
@@ -80,9 +76,12 @@ internal class TrackQuery {
         )
       ]
     case .artist(let artistId):
+      guard let numericId = UInt64(artistId) else {
+        return nil
+      }
       return [
         MPMediaPropertyPredicate(
-          value: NSNumber(value: UInt64(artistId) ?? 0),
+          value: NSNumber(value: numericId),
           forProperty: MPMediaItemPropertyArtistPersistentID
         )
       ]
@@ -93,29 +92,41 @@ internal class TrackQuery {
     switch sortPolicy {
     case .albumTrackNumber:
       items.sort { lhs, rhs in
+        if lhs.discNumber != rhs.discNumber {
+          return lhs.discNumber < rhs.discNumber
+        }
+
         if lhs.albumTrackNumber != rhs.albumTrackNumber {
           return lhs.albumTrackNumber < rhs.albumTrackNumber
         }
 
-        let lhsTitle = lhs.title ?? ""
-        let rhsTitle = rhs.title ?? ""
-        if lhsTitle != rhsTitle {
-          return lhsTitle < rhsTitle
+        if let titleOrder = SortComparison.compareStrings(lhs.title ?? "", rhs.title ?? "", ascending: true) {
+          return titleOrder
         }
 
         return lhs.persistentID < rhs.persistentID
       }
     case .options(let sortBy):
       let options = sortBy.isEmpty ? [SortOption(key: "default", ascending: true)] : sortBy
+      let needsFileSize = options.contains { $0.key.lowercased() == "filesize" }
+      let fileSizes: [MPMediaEntityPersistentID: Int64] = needsFileSize
+        ? Dictionary(uniqueKeysWithValues: items.map { ($0.persistentID, fileSize(for: $0)) })
+        : [:]
+
       items.sort { lhs, rhs in
-        compare(lhs, rhs, using: options)
+        compare(lhs, rhs, using: options, fileSizes: fileSizes)
       }
     }
   }
 
-  private static func compare(_ lhs: MPMediaItem, _ rhs: MPMediaItem, using sortBy: [SortOption]) -> Bool {
+  private static func compare(
+    _ lhs: MPMediaItem,
+    _ rhs: MPMediaItem,
+    using sortBy: [SortOption],
+    fileSizes: [MPMediaEntityPersistentID: Int64]
+  ) -> Bool {
     for sortOption in sortBy {
-      if let result = compare(lhs, rhs, by: sortOption) {
+      if let result = compare(lhs, rhs, by: sortOption, fileSizes: fileSizes) {
         return result
       }
     }
@@ -123,42 +134,37 @@ internal class TrackQuery {
     return lhs.persistentID < rhs.persistentID
   }
 
-  private static func compare(_ lhs: MPMediaItem, _ rhs: MPMediaItem, by sortOption: SortOption) -> Bool? {
+  private static func compare(
+    _ lhs: MPMediaItem,
+    _ rhs: MPMediaItem,
+    by sortOption: SortOption,
+    fileSizes: [MPMediaEntityPersistentID: Int64]
+  ) -> Bool? {
     let ascending = sortOption.ascending
 
     switch sortOption.key.lowercased() {
     case "default", "title":
-      return compare(lhs.title ?? "", rhs.title ?? "", ascending: ascending)
+      return SortComparison.compareStrings(lhs.title ?? "", rhs.title ?? "", ascending: ascending)
     case "artist":
-      return compare(lhs.artist ?? "", rhs.artist ?? "", ascending: ascending)
+      return SortComparison.compareStrings(lhs.artist ?? "", rhs.artist ?? "", ascending: ascending)
     case "album":
-      return compare(lhs.albumTitle ?? "", rhs.albumTitle ?? "", ascending: ascending)
+      return SortComparison.compareStrings(lhs.albumTitle ?? "", rhs.albumTitle ?? "", ascending: ascending)
     case "duration":
-      return compare(lhs.playbackDuration, rhs.playbackDuration, ascending: ascending)
+      return SortComparison.compare(lhs.playbackDuration, rhs.playbackDuration, ascending: ascending)
     case "createdat", "creationtime":
-      return compare(lhs.dateAdded, rhs.dateAdded, ascending: ascending)
+      return SortComparison.compare(lhs.dateAdded, rhs.dateAdded, ascending: ascending)
     case "modifiedat", "modificationtime":
       return nil
     case "filesize":
-      return compare(fileSize(for: lhs), fileSize(for: rhs), ascending: ascending)
+      let lhsSize = fileSizes[lhs.persistentID] ?? 0
+      let rhsSize = fileSizes[rhs.persistentID] ?? 0
+      return SortComparison.compare(lhsSize, rhsSize, ascending: ascending)
     default:
       return nil
     }
   }
 
-  private static func compare<T: Comparable>(_ lhs: T, _ rhs: T, ascending: Bool) -> Bool? {
-    if lhs == rhs {
-      return nil
-    }
-
-    return ascending ? lhs < rhs : lhs > rhs
-  }
-
-  private static func buildTrack(from item: MPMediaItem, resourcePolicy: TrackResourcePolicy) -> Track? {
-    guard let urlString = trackURL(for: item, policy: resourcePolicy) else {
-      return nil
-    }
-
+  private static func buildTrack(from item: MPMediaItem) -> Track {
     return Track(
       id: "\(item.persistentID)",
       title: item.title ?? "Unknown Title",
@@ -166,28 +172,23 @@ internal class TrackQuery {
       artwork: artworkURL(for: item),
       album: item.albumTitle,
       duration: item.playbackDuration,
-      url: urlString,
+      url: trackURL(for: item),
       createdAt: item.dateAdded.timeIntervalSince1970,
       modifiedAt: nil,
       fileSize: fileSize(for: item)
     )
   }
 
-  private static func trackURL(for item: MPMediaItem, policy: TrackResourcePolicy) -> String? {
+  private static func trackURL(for item: MPMediaItem) -> String {
     if let assetURL = item.assetURL {
       return assetURL.absoluteString
     }
 
-    switch policy {
-    case .allowLibraryFallback:
-      return "ipod-library://item/item.m4a?id=\(item.persistentID)"
-    case .requireAssetURL:
-      return nil
-    }
+    return "ipod-library://item/item.m4a?id=\(item.persistentID)"
   }
 
   private static func artworkURL(for item: MPMediaItem) -> String? {
-    guard item.artwork != nil || item.assetURL != nil else {
+    guard MusicLibraryArtworkProvider.hasArtwork(for: item) else {
       return nil
     }
 
@@ -195,7 +196,7 @@ internal class TrackQuery {
   }
 
   private static func fileSize(for item: MPMediaItem) -> Int64 {
-    guard let url = item.assetURL else {
+    guard let url = item.assetURL, url.isFileURL else {
       return 0
     }
 

@@ -33,4 +33,22 @@ class TrackDirectoryFilterTest {
   fun `missing volume is rejected`() {
     assertNull(TrackDirectoryFilter.parseExternalStorageDocumentId(":"))
   }
+
+  @Test
+  fun `legacy directory selection appends trailing slash and escapes SQL LIKE wildcards`() {
+    val selection = TrackDirectoryFilter.buildLegacyDirectorySelection(
+      "/storage/emulated/0/Music_100%",
+    )
+
+    assertEquals("_data LIKE ? ESCAPE '\\'", selection.clause)
+    assertEquals(listOf("/storage/emulated/0/Music\\_100\\%/%"), selection.arguments)
+  }
+
+  @Test
+  fun `SAF document id escapes SQL LIKE wildcards in relative path`() {
+    assertEquals(
+      ExternalStorageDirectory("external_primary", "Music/100\\%\\_Live/%"),
+      TrackDirectoryFilter.parseExternalStorageDocumentId("primary:Music/100%_Live"),
+    )
+  }
 }

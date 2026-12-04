@@ -1,12 +1,15 @@
 import type { TrackSortByKey } from '../NativeMusicLibrary';
 import MusicLibrary from '../NativeMusicLibrary';
 import WebMusicLibrary from '../NativeMusicLibrary.web';
-import {
+import DefaultMusicLibrary, {
   getAlbumsAsync,
   getAllAlbumsAsync,
   getAllArtistsAsync,
   getAllTracksAsync,
 } from '../index';
+import WebEntryDefault, {
+  getTracksAsync as getWebTracksAsync,
+} from '../index.web';
 import {
   getAlbumOptions,
   getArtistOptions,
@@ -288,15 +291,39 @@ describe('public pagination validation', () => {
     });
     expect(mockMusicLibrary.getAlbumsAsync).not.toHaveBeenCalled();
   });
+
+  it('validates options through the default export instead of bypassing to raw TurboModule', async () => {
+    await expect(
+      DefaultMusicLibrary.getTracksAsync({ after: 'bad' })
+    ).rejects.toMatchObject({
+      code: 'INVALID_CURSOR',
+    });
+    expect(mockMusicLibrary.getTracksAsync).not.toHaveBeenCalled();
+  });
 });
 
 describe('web result contract', () => {
   beforeEach(() => {
+    jest.clearAllMocks();
     jest.spyOn(console, 'warn').mockImplementation(() => undefined);
   });
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  it('routes index.web exports to the web fallback without touching native module', async () => {
+    await expect(getWebTracksAsync({ first: 10 })).resolves.toEqual({
+      items: [],
+      hasNextPage: false,
+      totalCount: 0,
+    });
+    await expect(
+      WebEntryDefault.getTracksAsync({ after: 'bad' })
+    ).rejects.toMatchObject({
+      code: 'INVALID_CURSOR',
+    });
+    expect(mockMusicLibrary.getTracksAsync).not.toHaveBeenCalled();
   });
 
   it('omits an end cursor from an empty terminal page', async () => {

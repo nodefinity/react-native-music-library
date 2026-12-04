@@ -26,15 +26,21 @@
 - (void)startLoading
 {
   __weak MusicLibraryArtworkURLProtocol *weakSelf = self;
-  self.loadTask =
-      [MusicLibraryArtworkProvider loadImageForReference:self.request.URL.absoluteString
-                                              completion:^(UIImage *image, NSError *error) {
+  MusicLibraryArtworkLoadTask *task =
+      [MusicLibraryArtworkProvider loadImageDataForReference:self.request.URL.absoluteString
+                                                  completion:^(NSData *imageData, NSString *mimeType, NSError *error) {
     __strong MusicLibraryArtworkURLProtocol *strongSelf = weakSelf;
-    if (!strongSelf || strongSelf.stopped) {
+    if (!strongSelf) {
       return;
     }
 
-    if (error || !image) {
+    @synchronized(strongSelf) {
+      if (strongSelf.stopped) {
+        return;
+      }
+    }
+
+    if (error || !imageData) {
       NSError *loadError = error ?: [NSError errorWithDomain:@"MusicLibraryArtwork"
                                                          code:1
                                                      userInfo:@{
@@ -44,19 +50,8 @@
       return;
     }
 
-    NSData *imageData = UIImagePNGRepresentation(image);
-    if (!imageData) {
-      NSError *encodingError = [NSError errorWithDomain:@"MusicLibraryArtwork"
-                                                    code:2
-                                                userInfo:@{
-                                                  NSLocalizedDescriptionKey: @"Artwork could not be encoded."
-                                                }];
-      [strongSelf.client URLProtocol:strongSelf didFailWithError:encodingError];
-      return;
-    }
-
     NSURLResponse *response = [[NSURLResponse alloc] initWithURL:strongSelf.request.URL
-                                                       MIMEType:@"image/png"
+                                                       MIMEType:mimeType ?: @"image/jpeg"
                                           expectedContentLength:imageData.length
                                                textEncodingName:nil];
     [strongSelf.client URLProtocol:strongSelf
@@ -65,13 +60,25 @@
     [strongSelf.client URLProtocol:strongSelf didLoadData:imageData];
     [strongSelf.client URLProtocolDidFinishLoading:strongSelf];
   }];
+
+  @synchronized(self) {
+    if (self.stopped) {
+      [task cancel];
+    } else {
+      self.loadTask = task;
+    }
+  }
 }
 
 - (void)stopLoading
 {
-  self.stopped = YES;
-  [self.loadTask cancel];
-  self.loadTask = nil;
+  MusicLibraryArtworkLoadTask *task = nil;
+  @synchronized(self) {
+    self.stopped = YES;
+    task = self.loadTask;
+    self.loadTask = nil;
+  }
+  [task cancel];
 }
 
 @end
@@ -103,7 +110,7 @@ RCT_EXPORT_MODULE()
 
 - (BOOL)shouldCacheLoadedImages
 {
-  return YES;
+  return NO;
 }
 
 - (float)loaderPriority
@@ -119,8 +126,14 @@ RCT_EXPORT_MODULE()
                                          partialLoadHandler:(RCTImageLoaderPartialLoadBlock)partialLoadHandler
                                           completionHandler:(RCTImageLoaderCompletionBlock)completionHandler
 {
+  CGFloat effectiveScale = scale > 0 ? scale : 1.0;
+  CGSize targetSize = (size.width > 0 && size.height > 0)
+      ? CGSizeMake(size.width * effectiveScale, size.height * effectiveScale)
+      : CGSizeZero;
+
   MusicLibraryArtworkLoadTask *loadTask =
       [MusicLibraryArtworkProvider loadImageForReference:imageURL.absoluteString
+                                              targetSize:targetSize
                                               completion:^(UIImage *image, NSError *error) {
     if (image && progressHandler) {
       progressHandler(1, 1);

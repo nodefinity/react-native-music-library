@@ -8,34 +8,16 @@ import type {
   Album,
 } from './NativeMusicLibrary';
 
-export const TrackSortByObject = {
-  default: 'default',
-  title: 'title',
-  artist: 'artist',
-  album: 'album',
-  duration: 'duration',
-  createdAt: 'createdAt',
-  modifiedAt: 'modifiedAt',
-  fileSize: 'fileSize',
-} as const;
+export {
+  TrackSortByObject,
+  AlbumSortByObject,
+  ArtistSortByObject,
+} from './constants';
 
-export const AlbumSortByObject = {
-  default: 'default',
-  title: 'title',
-  artist: 'artist',
-  trackCount: 'trackCount',
-  year: 'year',
-} as const;
-
-export const ArtistSortByObject = {
-  default: 'default',
-  title: 'title',
-  trackCount: 'trackCount',
-  albumCount: 'albumCount',
-} as const;
+const isDev = typeof __DEV__ !== 'undefined' && __DEV__;
 
 const showWebWarning = () => {
-  if (__DEV__) {
+  if (isDev) {
     console.warn(
       'MusicLibrary: This library is not supported on web platform. ' +
         'Music library access is only available on iOS and Android.'

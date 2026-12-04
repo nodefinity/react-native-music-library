@@ -1,13 +1,8 @@
 import Foundation
 import MediaPlayer
 
-internal class GetArtistsQuery {
-
+internal enum GetArtistsQuery {
   static func getArtists(options: ArtistOptions) throws -> PaginatedResult<Artist> {
-    guard MPMediaLibrary.authorizationStatus() == .authorized else {
-      return PaginatedResult<Artist>(items: [], hasNextPage: false, totalCount: 0)
-    }
-
     let artistQuery = MPMediaQuery.artists()
     var artists = (artistQuery.collections ?? []).compactMap { buildArtist($0) }
 
@@ -37,20 +32,19 @@ internal class GetArtistsQuery {
 
     let artistId = representative.artistPersistentID
     let trackCount = collection.count
-
-    // Count albums for this artist
-    let albumQuery = MPMediaQuery.albums()
-    let artistPredicate = MPMediaPropertyPredicate(
-      value: NSNumber(value: artistId),
-      forProperty: MPMediaItemPropertyArtistPersistentID
+    let albumIds = Set(
+      collection.items.compactMap { item -> MPMediaEntityPersistentID? in
+        guard let albumTitle = item.albumTitle, !albumTitle.isEmpty else {
+          return nil
+        }
+        return item.albumPersistentID
+      }
     )
-    albumQuery.filterPredicates = Set([artistPredicate])
-    let albumCount = albumQuery.collections?.count ?? 0
 
     return Artist(
       id: "\(artistId)",
       title: artistName,
-      albumCount: albumCount,
+      albumCount: albumIds.count,
       trackCount: trackCount
     )
   }
@@ -71,21 +65,13 @@ internal class GetArtistsQuery {
   private static func compare(_ lhs: Artist, _ rhs: Artist, by option: SortOption) -> Bool? {
     switch option.key.lowercased() {
     case "default", "title":
-      return compare(lhs.title, rhs.title, ascending: option.ascending)
+      return SortComparison.compareStrings(lhs.title, rhs.title, ascending: option.ascending)
     case "trackcount":
-      return compare(lhs.trackCount, rhs.trackCount, ascending: option.ascending)
+      return SortComparison.compare(lhs.trackCount, rhs.trackCount, ascending: option.ascending)
     case "albumcount":
-      return compare(lhs.albumCount, rhs.albumCount, ascending: option.ascending)
+      return SortComparison.compare(lhs.albumCount, rhs.albumCount, ascending: option.ascending)
     default:
       return nil
     }
-  }
-
-  private static func compare<T: Comparable>(_ lhs: T, _ rhs: T, ascending: Bool) -> Bool? {
-    if lhs == rhs {
-      return nil
-    }
-
-    return ascending ? lhs < rhs : lhs > rhs
   }
 }

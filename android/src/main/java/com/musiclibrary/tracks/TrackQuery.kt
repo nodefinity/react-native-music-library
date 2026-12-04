@@ -9,7 +9,9 @@ import com.musiclibrary.models.SortOption
 import com.musiclibrary.models.Track
 import com.musiclibrary.models.TrackOptions
 import com.musiclibrary.utils.moveToPageStart
+import com.musiclibrary.utils.readCursorPage
 import com.musiclibrary.utils.validatePageSize
+import java.net.URI
 
 internal sealed class TrackQueryFilter {
   object All : TrackQueryFilter()
@@ -37,35 +39,27 @@ internal object TrackQuery {
       sortOrder = buildTrackSortOrder(TrackSortPolicy.Options, options.sortBy)
     )
 
-    cursor.use { c ->
+    return cursor.use { c ->
       val columns = TrackColumns.from(c)
-      val tracks = mutableListOf<Track>()
-      var endCursor: String? = null
       val canReadFirst = moveToPageStart(
         after = options.after,
         moveToFirst = c::moveToFirst,
         currentId = { c.getLong(columns.id).toString() },
         moveToNext = c::moveToNext,
       )
-      val maxItems = options.first
-      var count = 0
 
-      while (canReadFirst && count < maxItems) {
-        readTrack(c, columns)?.let { track ->
-          tracks.add(track)
-          endCursor = track.id
-          count++
-        }
+      val page = readCursorPage(
+        canReadFirst = canReadFirst,
+        maxItems = options.first,
+        readItem = { readTrack(c, columns) },
+        moveToNext = c::moveToNext,
+        isAfterLast = { c.isAfterLast },
+      )
 
-        if (!c.moveToNext()) {
-          break
-        }
-      }
-
-      return PaginatedResult(
-        items = tracks,
-        hasNextPage = !c.isAfterLast,
-        endCursor = endCursor,
+      PaginatedResult(
+        items = page.items,
+        hasNextPage = page.hasNextPage,
+        endCursor = page.items.lastOrNull()?.id,
         totalCount = c.count
       )
     }
@@ -214,7 +208,16 @@ internal object TrackQuery {
   }
 
   internal fun selectTrackUrl(contentUri: String, filePath: String?): String {
-    return filePath?.takeIf { it.isNotEmpty() }?.let { "file://$it" } ?: contentUri
+    val path = filePath?.takeIf { it.isNotEmpty() } ?: return contentUri
+    return if (path.startsWith("/")) {
+      try {
+        URI("file", "", path, null).toString()
+      } catch (_: Exception) {
+        "file://$path"
+      }
+    } else {
+      "file://$path"
+    }
   }
 
   private data class TrackColumns(

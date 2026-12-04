@@ -29,10 +29,7 @@ internal object TrackDirectoryFilter {
     }
 
     if (!directory.startsWith("content://", ignoreCase = true)) {
-      return TrackDirectorySelection(
-        clause = "${MediaStore.Audio.Media.DATA} LIKE ?",
-        arguments = listOf("$directory%"),
-      )
+      return buildLegacyDirectorySelection(directory)
     }
 
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
@@ -63,10 +60,18 @@ internal object TrackDirectoryFilter {
       )
     } else {
       TrackDirectorySelection(
-        clause = "${MediaStore.MediaColumns.VOLUME_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
+        clause = "${MediaStore.MediaColumns.VOLUME_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? ESCAPE '\\'",
         arguments = listOf(parsed.volumeName, relativePathPrefix),
       )
     }
+  }
+
+  internal fun buildLegacyDirectorySelection(directory: String): TrackDirectorySelection {
+    val normalized = if (directory.endsWith("/")) directory else "$directory/"
+    return TrackDirectorySelection(
+      clause = "${MediaStore.Audio.Media.DATA} LIKE ? ESCAPE '\\'",
+      arguments = listOf("${escapeLikePattern(normalized)}%"),
+    )
   }
 
   internal fun parseExternalStorageDocumentId(documentId: String): ExternalStorageDirectory? {
@@ -81,9 +86,16 @@ internal object TrackDirectoryFilter {
       parts[0].lowercase()
     }
     val relativePath = parts.getOrNull(1)?.trim('/')?.takeIf { it.isNotEmpty() }
-    val prefix = relativePath?.let { "$it/%" }
+    val prefix = relativePath?.let { "${escapeLikePattern(it)}/%" }
 
     return ExternalStorageDirectory(volumeName, prefix)
+  }
+
+  internal fun escapeLikePattern(value: String): String {
+    return value
+      .replace("\\", "\\\\")
+      .replace("%", "\\%")
+      .replace("_", "\\_")
   }
 
   private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"

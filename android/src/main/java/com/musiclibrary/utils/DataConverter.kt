@@ -1,6 +1,7 @@
 package com.musiclibrary.utils
 
 import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.WritableArray
 import com.facebook.react.bridge.WritableMap
 import com.musiclibrary.models.*
 
@@ -31,7 +32,7 @@ object DataConverter {
     map.putString("artist", album.artist)
     putNullableString(map, "artwork", album.artwork)
     map.putInt("trackCount", album.trackCount)
-    if (album.year == null) map.putNull("year") else map.putInt("year", album.year)
+    putNullableInt(map, "year", album.year)
 
     return map
   }
@@ -46,13 +47,15 @@ object DataConverter {
     return map
   }
 
-  fun genreToWritableMap(genre: Genre): WritableMap {
-    val map = Arguments.createMap()
-    map.putString("id", genre.id)
-    map.putString("title", genre.title)
-    map.putInt("trackCount", genre.trackCount)
-
-    return map
+  fun <T> listToWritableArray(
+    items: List<T>,
+    itemConverter: (T) -> WritableMap
+  ): WritableArray {
+    val array = Arguments.createArray()
+    items.forEach { item ->
+      array.pushMap(itemConverter(item))
+    }
+    return array
   }
 
   fun <T> paginatedResultToWritableMap(
@@ -61,12 +64,7 @@ object DataConverter {
   ): WritableMap {
     val map = Arguments.createMap()
 
-    val itemsArray = Arguments.createArray()
-    result.items.forEach { item ->
-      itemsArray.pushMap(itemConverter(item))
-    }
-
-    map.putArray("items", itemsArray)
+    map.putArray("items", listToWritableArray(result.items, itemConverter))
     map.putBoolean("hasNextPage", result.hasNextPage)
     result.endCursor?.let { map.putString("endCursor", it) }
     result.totalCount?.let { map.putInt("totalCount", it) }

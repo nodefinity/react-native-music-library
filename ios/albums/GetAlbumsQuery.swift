@@ -1,36 +1,69 @@
 import Foundation
 import MediaPlayer
 
-internal class GetAlbumsQuery {
+internal enum GetAlbumsQuery {
+  private struct AlbumRecord {
+    let id: String
+    let numericId: MPMediaEntityPersistentID
+    let title: String
+    let artist: String
+    let trackCount: Int
+    let year: Int?
+    let representative: MPMediaItem
+  }
 
   static func getAlbums(options: AlbumOptions) throws -> PaginatedResult<Album> {
-    guard MPMediaLibrary.authorizationStatus() == .authorized else {
-      return PaginatedResult<Album>(items: [], hasNextPage: false, totalCount: 0)
-    }
-
     let query = MPMediaQuery.albums()
-    var albums = (query.collections ?? []).compactMap { buildAlbum($0) }
+    var records = (query.collections ?? []).compactMap { buildRecord($0) }
 
-    applySortBy(options.sortBy, to: &albums)
+    applySortBy(options.sortBy, to: &records)
 
     let page = try paginateById(
-      albums,
+      records,
       first: options.first,
       after: options.after,
       id: { $0.id }
     )
+    let albums = page.items.map { buildAlbum(from: $0) }
 
     return PaginatedResult<Album>(
-      items: page.items,
+      items: albums,
       hasNextPage: page.hasNextPage,
       endCursor: page.endCursor,
-      totalCount: albums.count
+      totalCount: records.count
     )
+  }
+
+  static func getAlbumsByArtist(artistId: String) -> [Album] {
+    guard let numericId = UInt64(artistId) else {
+      return []
+    }
+
+    let query = MPMediaQuery.albums()
+    let artistPredicate = MPMediaPropertyPredicate(
+      value: NSNumber(value: numericId),
+      forProperty: MPMediaItemPropertyArtistPersistentID
+    )
+    query.filterPredicates = Set([artistPredicate])
+
+    guard let collections = query.collections else {
+      return []
+    }
+
+    var records = collections.compactMap { buildRecord($0) }
+    records.sort { lhs, rhs in
+      if let titleOrder = SortComparison.compareStrings(lhs.title, rhs.title, ascending: true) {
+        return titleOrder
+      }
+      return lhs.numericId < rhs.numericId
+    }
+
+    return records.map { buildAlbum(from: $0) }
   }
 
   // MARK: - Helpers
 
-  static func buildAlbum(_ collection: MPMediaItemCollection) -> Album? {
+  private static func buildRecord(_ collection: MPMediaItemCollection) -> AlbumRecord? {
     guard let representative = collection.representativeItem else { return nil }
     let albumId = representative.albumPersistentID
     let title = representative.albumTitle ?? ""
@@ -39,53 +72,58 @@ internal class GetAlbumsQuery {
     let artist = representative.albumArtist ?? representative.artist ?? ""
     let trackCount = collection.count
     let year = representative.releaseDate.map { Calendar.current.component(.year, from: $0) }
-    let artwork: String? = representative.artwork != nil || representative.assetURL != nil
-      ? "artwork://album/\(albumId)"
-      : nil
 
-    return Album(
+    return AlbumRecord(
       id: "\(albumId)",
+      numericId: albumId,
       title: title,
       artist: artist,
-      artwork: artwork,
       trackCount: trackCount,
-      year: year
+      year: year,
+      representative: representative
     )
   }
 
-  private static func applySortBy(_ sortBy: [SortOption], to albums: inout [Album]) {
+  private static func buildAlbum(from record: AlbumRecord) -> Album {
+    let artwork: String? = MusicLibraryArtworkProvider.hasArtwork(for: record.representative)
+      ? "artwork://album/\(record.numericId)"
+      : nil
+
+    return Album(
+      id: record.id,
+      title: record.title,
+      artist: record.artist,
+      artwork: artwork,
+      trackCount: record.trackCount,
+      year: record.year
+    )
+  }
+
+  private static func applySortBy(_ sortBy: [SortOption], to records: inout [AlbumRecord]) {
     let options = sortBy.isEmpty ? [SortOption(key: "default", ascending: true)] : sortBy
-    albums.sort { lhs, rhs in
+    records.sort { lhs, rhs in
       for option in options {
         if let result = compare(lhs, rhs, by: option) {
           return result
         }
       }
 
-      return (UInt64(lhs.id) ?? 0) < (UInt64(rhs.id) ?? 0)
+      return lhs.numericId < rhs.numericId
     }
   }
 
-  private static func compare(_ lhs: Album, _ rhs: Album, by option: SortOption) -> Bool? {
+  private static func compare(_ lhs: AlbumRecord, _ rhs: AlbumRecord, by option: SortOption) -> Bool? {
     switch option.key.lowercased() {
     case "default", "title":
-      return compare(lhs.title, rhs.title, ascending: option.ascending)
+      return SortComparison.compareStrings(lhs.title, rhs.title, ascending: option.ascending)
     case "artist":
-      return compare(lhs.artist, rhs.artist, ascending: option.ascending)
+      return SortComparison.compareStrings(lhs.artist, rhs.artist, ascending: option.ascending)
     case "trackcount":
-      return compare(lhs.trackCount, rhs.trackCount, ascending: option.ascending)
+      return SortComparison.compare(lhs.trackCount, rhs.trackCount, ascending: option.ascending)
     case "year":
-      return compare(lhs.year ?? 0, rhs.year ?? 0, ascending: option.ascending)
+      return SortComparison.compare(lhs.year ?? 0, rhs.year ?? 0, ascending: option.ascending)
     default:
       return nil
     }
-  }
-
-  private static func compare<T: Comparable>(_ lhs: T, _ rhs: T, ascending: Bool) -> Bool? {
-    if lhs == rhs {
-      return nil
-    }
-
-    return ascending ? lhs < rhs : lhs > rhs
   }
 }

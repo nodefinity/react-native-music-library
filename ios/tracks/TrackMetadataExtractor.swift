@@ -2,29 +2,64 @@ import AVFoundation
 import Foundation
 import MediaPlayer
 
-@MainActor
+internal struct TrackMetadataSnapshot {
+  let trackId: String
+  let assetURL: URL?
+  let duration: Double
+  let title: String?
+  let artist: String?
+  let album: String?
+  let year: Int?
+  let genre: String?
+  let trackNumber: Int?
+  let discNumber: Int?
+  let composer: String?
+  let albumArtist: String?
+  let lyrics: String?
+  let comment: String?
+}
+
 internal enum TrackMetadataExtractor {
-  static func extract(trackId: String, from item: MPMediaItem) async -> TrackMetadata {
-    let duration = item.playbackDuration
-    var title = nonEmpty(item.title)
-    var artist = nonEmpty(item.artist)
-    var album = nonEmpty(item.albumTitle)
-    var year = item.releaseDate.map { Calendar.current.component(.year, from: $0) }
-    var genre = nonEmpty(item.genre)
-    var trackNumber = item.albumTrackNumber > 0 ? item.albumTrackNumber : nil
-    var discNumber = item.discNumber > 0 ? item.discNumber : nil
-    var composer = nonEmpty(item.composer)
-    var albumArtist = nonEmpty(item.albumArtist)
+  static func snapshot(trackId: String, from item: MPMediaItem) -> TrackMetadataSnapshot {
+    return TrackMetadataSnapshot(
+      trackId: trackId,
+      assetURL: item.assetURL,
+      duration: item.playbackDuration,
+      title: nonEmpty(item.title),
+      artist: nonEmpty(item.artist),
+      album: nonEmpty(item.albumTitle),
+      year: item.releaseDate.map { Calendar.current.component(.year, from: $0) },
+      genre: nonEmpty(item.genre),
+      trackNumber: item.albumTrackNumber > 0 ? item.albumTrackNumber : nil,
+      discNumber: item.discNumber > 0 ? item.discNumber : nil,
+      composer: nonEmpty(item.composer),
+      albumArtist: nonEmpty(item.albumArtist),
+      lyrics: nonEmpty(item.lyrics),
+      comment: nonEmpty(item.comments)
+    )
+  }
+
+  static func enrich(snapshot: TrackMetadataSnapshot) async -> TrackMetadata {
+    let duration = snapshot.duration
+    var title = snapshot.title
+    var artist = snapshot.artist
+    var album = snapshot.album
+    var year = snapshot.year
+    var genre = snapshot.genre
+    var trackNumber = snapshot.trackNumber
+    var discNumber = snapshot.discNumber
+    var composer = snapshot.composer
+    var albumArtist = snapshot.albumArtist
+    var lyrics = snapshot.lyrics
+    var comment = snapshot.comment
 
     var bitrate: Int64?
     var sampleRate: Int?
     var channels: String?
     var format: String?
     var lyricist: String?
-    var lyrics = nonEmpty(item.lyrics)
-    var comment = nonEmpty(item.comments)
 
-    if let assetURL = item.assetURL {
+    if let assetURL = snapshot.assetURL {
       let asset = AVURLAsset(url: assetURL)
       if let audioInfo = try? await extractAudioInfo(from: asset, duration: duration) {
         bitrate = audioInfo.bitrate
@@ -123,7 +158,7 @@ internal enum TrackMetadataExtractor {
     }
 
     return TrackMetadata(
-      id: trackId,
+      id: snapshot.trackId,
       duration: duration,
       bitrate: bitrate,
       sampleRate: sampleRate,
@@ -173,14 +208,19 @@ internal enum TrackMetadataExtractor {
   }
 
   private static func estimateBitrate(for asset: AVAsset, duration: Double) -> Int64? {
-    guard duration > 0, let url = (asset as? AVURLAsset)?.url else {
+    guard duration > 0, let url = (asset as? AVURLAsset)?.url, url.isFileURL else {
+      return nil
+    }
+
+    let durationMs = Int64(duration * 1000)
+    guard durationMs > 0 else {
       return nil
     }
 
     do {
       let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
       if let fileSize = attributes[.size] as? Int64 {
-        return (fileSize * 8) / Int64(duration * 1000)
+        return (fileSize * 8) / durationMs
       }
     } catch {
       return nil
@@ -199,11 +239,13 @@ internal enum TrackMetadataExtractor {
       return "MP3"
     case kAudioFormatAppleLossless:
       return "ALAC"
+    case kAudioFormatFLAC:
+      return "FLAC"
     default:
       let formatBytes = withUnsafeBytes(of: formatID.bigEndian) { bytes in
         Array(bytes)
       }
-      return String(bytes: formatBytes, encoding: .ascii) ?? "Unknown"
+      return String(bytes: formatBytes, encoding: .ascii)?.uppercased() ?? "Unknown"
     }
   }
 

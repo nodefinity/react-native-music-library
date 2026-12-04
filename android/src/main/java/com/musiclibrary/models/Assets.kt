@@ -16,14 +16,14 @@ data class Track(
 
 data class TrackMetadata(
   val id: String,
-  
+
   // AudioHeader
   val duration: Double? = null,
   val bitrate: Long? = null,
   val sampleRate: Int? = null,
   val channels: String? = null,
   val format: String? = null,
-  
+
   // Tag
   val title: String? = null,
   val artist: String? = null,
@@ -52,11 +52,5 @@ data class Artist(
   val id: String,
   val title: String,
   val albumCount: Int,
-  val trackCount: Int,
-)
-
-data class Genre(
-  val id: String,
-  val title: String,
   val trackCount: Int,
 )

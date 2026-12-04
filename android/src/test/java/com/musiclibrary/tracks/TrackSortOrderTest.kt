@@ -17,6 +17,17 @@ class TrackSortOrderTest {
   }
 
   @Test
+  fun `legacy file URL encodes special URI characters`() {
+    assertEquals(
+      "file:///storage/emulated/0/Music/Track%20%231%20%3F%25.mp3",
+      TrackQuery.selectTrackUrl(
+        "content://media/external/audio/media/1",
+        "/storage/emulated/0/Music/Track #1 ?%.mp3",
+      ),
+    )
+  }
+
+  @Test
   fun `content URI is playable fallback when legacy path is absent`() {
     assertEquals(
       "content://media/external/audio/media/1",

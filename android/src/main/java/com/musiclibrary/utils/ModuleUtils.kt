@@ -5,31 +5,13 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
 import com.facebook.react.bridge.ReactApplicationContext
-import com.facebook.react.bridge.Promise
 
-object ModuleUtils {
-  
-  fun throwUnlessPermissionsGranted(
-    context: ReactApplicationContext,
-    isWrite: Boolean = false,
-    block: () -> Unit
-  ) {
+internal object ModuleUtils {
+  fun ensureAudioPermission(context: ReactApplicationContext) {
     if (!hasAudioPermission(context)) {
-      throw SecurityException("Audio permission is required. Please grant audio/storage permission first.")
-    }
-    block()
-  }
-  
-  fun withModuleScope(
-    promise: Promise,
-    operation: () -> Unit
-  ) {
-    try {
-      operation()
-    } catch (e: SecurityException) {
-      promise.reject("PERMISSION_DENIED", e.message, e)
-    } catch (e: Exception) {
-      promise.reject("QUERY_ERROR", "Operation failed: ${e.message}", e)
+      throw SecurityException(
+        "Audio permission is required. Please grant audio/storage permission first."
+      )
     }
   }
 

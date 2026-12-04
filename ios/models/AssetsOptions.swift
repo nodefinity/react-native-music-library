@@ -1,30 +1,10 @@
-//
-//  AssetsOptions.swift
-//  MusicLibrary
-//
-//
-
 import Foundation
 
-// MARK: - Options Models
+internal struct SortOption {
+  let key: String
+  let ascending: Bool
 
-public struct SortOption {
-  public let key: String
-  public let ascending: Bool
-
-  public init(key: String, ascending: Bool) {
-    self.key = key
-    self.ascending = ascending
-  }
-
-  public var dictionary: [String: Any] {
-    return [
-      "key": key,
-      "ascending": ascending
-    ]
-  }
-
-  public static func fromBridgeArray(_ array: NSArray) -> [SortOption] {
+  static func fromBridgeArray(_ array: NSArray) -> [SortOption] {
     guard array.count > 0 else {
       return [SortOption(key: "default", ascending: true)]
     }
@@ -44,82 +24,57 @@ public struct SortOption {
   }
 }
 
-@objc(TrackOptions)
-public class TrackOptions: NSObject {
-  public let after: String?
-  public let first: Int
-  public let sortBy: [SortOption]
-  public let directory: String?
+internal enum SortComparison {
+  static func compare<T: Comparable>(_ lhs: T, _ rhs: T, ascending: Bool) -> Bool? {
+    if lhs == rhs {
+      return nil
+    }
+    return ascending ? lhs < rhs : lhs > rhs
+  }
 
-  @objc
-  public init(after: String? = nil, first: Int = 20, sortBy: NSArray = [], directory: String? = nil) {
+  static func compareStrings(_ lhs: String, _ rhs: String, ascending: Bool) -> Bool? {
+    let order = lhs.localizedStandardCompare(rhs)
+    if order == .orderedSame {
+      return nil
+    }
+    return ascending ? (order == .orderedAscending) : (order == .orderedDescending)
+  }
+}
+
+internal struct TrackOptions {
+  let after: String?
+  let first: Int
+  let sortBy: [SortOption]
+  let directory: String?
+
+  init(after: String? = nil, first: Int = 20, sortBy: NSArray = [], directory: String? = nil) {
     self.after = after
     self.first = first
     self.sortBy = SortOption.fromBridgeArray(sortBy)
     self.directory = directory
-    super.init()
-  }
-
-  public override var description: String {
-    return "TrackOptions(after: \(after ?? "nil"), first: \(first), sortBy: \(sortBy), directory: \(directory ?? "nil"))"
-  }
-
-  public func toDictionary() -> [String: Any] {
-    return [
-      "after": after ?? NSNull(),
-      "first": first,
-      "sortBy": sortBy.map { $0.dictionary },
-      "directory": directory ?? NSNull()
-    ]
   }
 }
 
-public class AlbumOptions: NSObject {
-  public let after: String?
-  public let first: Int
-  public let sortBy: [SortOption]
+internal struct AlbumOptions {
+  let after: String?
+  let first: Int
+  let sortBy: [SortOption]
 
-  public init(after: String? = nil, first: Int = 20, sortBy: NSArray = []) {
+  init(after: String? = nil, first: Int = 20, sortBy: NSArray = []) {
     self.after = after
     self.first = first
     self.sortBy = SortOption.fromBridgeArray(sortBy)
-    super.init()
-  }
-
-  public override var description: String {
-    return "AlbumOptions(after: \(after ?? "nil"), first: \(first), sortBy: \(sortBy))"
-  }
-
-  public func toDictionary() -> [String: Any] {
-    return [
-      "after": after ?? NSNull(),
-      "first": first,
-      "sortBy": sortBy.map { $0.dictionary }
-    ]
   }
 }
 
-public class ArtistOptions: NSObject {
-  public let after: String?
-  public let first: Int
-  public let sortBy: [SortOption]
+internal struct ArtistOptions {
+  let after: String?
+  let first: Int
+  let sortBy: [SortOption]
 
-  public init(after: String? = nil, first: Int = 20, sortBy: NSArray = []) {
+  init(after: String? = nil, first: Int = 20, sortBy: NSArray = []) {
     self.after = after
     self.first = first
     self.sortBy = SortOption.fromBridgeArray(sortBy)
-    super.init()
-  }
-
-  public override var description: String {
-    return "ArtistOptions(after: \(after ?? "nil"), first: \(first), sortBy: \(sortBy))"
-  }
-
-  public func toDictionary() -> [String: Any] {
-    return [
-      "after": after ?? NSNull(),
-      "first": first,
-      "sortBy": sortBy.map { $0.dictionary }
-    ]
   }
 }

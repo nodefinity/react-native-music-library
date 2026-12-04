@@ -1,14 +1,15 @@
-//
-//  MusicLibraryImpl.swift
-//  MusicLibrary
-//
-//
-
 import Foundation
 import React
 import MediaPlayer
 
-enum MusicLibraryError: LocalizedError {
+internal enum MediaPlayerQueue {
+  static let shared = DispatchQueue(
+    label: "com.nodefinity.musiclibrary.mediaplayer",
+    qos: .userInitiated
+  )
+}
+
+internal enum MusicLibraryError: LocalizedError {
   case permissionDenied
   case trackNotFound(String)
   case invalidCursor(String)
@@ -50,108 +51,155 @@ enum MusicLibraryError: LocalizedError {
 public class MusicLibraryImpl: NSObject {
 
   @objc
-  public func getTracksAsync(options: TrackOptions, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
-    NSLog("🎵 [MusicLibrary] getTracksAsync called with options: %@", options)
-
-    do {
-      try ensureAuthorized()
-      let getTracks = GetTracks(options: options)
-      let result = try getTracks.execute()
-      let resultDict = result.toDictionary()
-
-      NSLog("🎵 [MusicLibrary] getTracksAsync returning: %@", resultDict)
-      resolve(resultDict)
-    } catch {
-      NSLog("🎵 [MusicLibrary] getTracksAsync error: %@", error.localizedDescription)
-      rejectError(error, fallbackCode: "QUERY_ERROR", fallbackMessage: "Failed to query tracks", reject: reject)
-    }
-  }
-
-  @objc public func getTrackMetadataAsync(_ trackId: String, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
-    NSLog("🎵 [MusicLibrary] getTrackMetadataAsync called with trackId: %@", trackId)
-
-    Task { @MainActor in
+  public func getTracksAsync(
+    first: Int,
+    after: String?,
+    sortBy: NSArray,
+    directory: String?,
+    resolve: @escaping RCTPromiseResolveBlock,
+    reject: @escaping RCTPromiseRejectBlock
+  ) {
+    let options = TrackOptions(after: after, first: first, sortBy: sortBy, directory: directory)
+    MediaPlayerQueue.shared.async {
       do {
-        try ensureAuthorized()
-        guard let metadata = await GetTrackMetadataQuery.getTrackMetadata(trackId: trackId) else {
-          throw MusicLibraryError.trackNotFound(trackId)
-        }
-        let resultDict = metadata.toDictionary()
-        NSLog("🎵 [MusicLibrary] getTrackMetadataAsync returning: %@", resultDict)
-        resolve(resultDict)
+        try Self.ensureAuthorized()
+        let result = try TrackQuery.getPaginatedTracks(options: options)
+        resolve(result.toDictionary())
       } catch {
-        NSLog("🎵 [MusicLibrary] getTrackMetadataAsync error: %@", error.localizedDescription)
-        rejectError(error, fallbackCode: "QUERY_ERROR", fallbackMessage: "Failed to get track metadata", reject: reject)
+        Self.rejectError(error, fallbackCode: "QUERY_ERROR", fallbackMessage: "Failed to query tracks", reject: reject)
       }
     }
   }
 
-  @objc public func getTracksByAlbumAsync(_ albumId: String, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
-    NSLog("🎵 [MusicLibrary] getTracksByAlbumAsync called with albumId: %@", albumId)
+  @objc
+  public func getTrackMetadataAsync(
+    _ trackId: String,
+    resolve: @escaping RCTPromiseResolveBlock,
+    reject: @escaping RCTPromiseRejectBlock
+  ) {
+    MediaPlayerQueue.shared.async {
+      let snapshot: TrackMetadataSnapshot
+      do {
+        try Self.ensureAuthorized()
+        guard let item = TrackLibraryItemLookup.findTrack(trackId: trackId) else {
+          throw MusicLibraryError.trackNotFound(trackId)
+        }
+        snapshot = TrackMetadataExtractor.snapshot(trackId: trackId, from: item)
+      } catch {
+        Self.rejectError(error, fallbackCode: "QUERY_ERROR", fallbackMessage: "Failed to get track metadata", reject: reject)
+        return
+      }
 
-    do {
-      try ensureAuthorized()
-      let tracks = GetTracksByAlbumQuery.getTracksByAlbum(albumId: albumId)
-      let result = tracks.map { $0.toDictionary() }
-
-      NSLog("🎵 [MusicLibrary] getTracksByAlbumAsync returning: %@", result)
-      resolve(result)
-    } catch {
-      NSLog("🎵 [MusicLibrary] getTracksByAlbumAsync error: %@", error.localizedDescription)
-      rejectError(error, fallbackCode: "QUERY_ERROR", fallbackMessage: "Failed to query tracks by album", reject: reject)
+      Task.detached(priority: .userInitiated) {
+        let metadata = await TrackMetadataExtractor.enrich(snapshot: snapshot)
+        resolve(metadata.toDictionary())
+      }
     }
   }
 
-  @objc public func getTracksByArtistAsync(_ artistId: String, first: Int, after: String?, sortBy: NSArray, directory: String?, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
-    do {
-      try ensureAuthorized()
-      let options = TrackOptions(after: after, first: first, sortBy: sortBy, directory: directory)
-      let result = try GetTracksByArtistQuery.getTracksByArtist(artistId: artistId, options: options)
-      resolve(result.toDictionary())
-    } catch {
-      rejectError(error, fallbackCode: "QUERY_ERROR", fallbackMessage: "Failed to query tracks by artist", reject: reject)
+  @objc
+  public func getTracksByAlbumAsync(
+    _ albumId: String,
+    resolve: @escaping RCTPromiseResolveBlock,
+    reject: @escaping RCTPromiseRejectBlock
+  ) {
+    MediaPlayerQueue.shared.async {
+      do {
+        try Self.ensureAuthorized()
+        let tracks = TrackQuery.getTracks(filter: .album(albumId), sortPolicy: .albumTrackNumber)
+        resolve(tracks.map { $0.toDictionary() })
+      } catch {
+        Self.rejectError(error, fallbackCode: "QUERY_ERROR", fallbackMessage: "Failed to query tracks by album", reject: reject)
+      }
     }
   }
 
-  @objc public func getAlbumsAsync(first: Int, after: String?, sortBy: NSArray, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
-    do {
-      try ensureAuthorized()
-      let options = AlbumOptions(after: after, first: first, sortBy: sortBy)
-      let result = try GetAlbumsQuery.getAlbums(options: options)
-      resolve(result.toDictionary())
-    } catch {
-      rejectError(error, fallbackCode: "QUERY_ERROR", fallbackMessage: "Failed to query albums", reject: reject)
+  @objc
+  public func getTracksByArtistAsync(
+    _ artistId: String,
+    first: Int,
+    after: String?,
+    sortBy: NSArray,
+    directory: String?,
+    resolve: @escaping RCTPromiseResolveBlock,
+    reject: @escaping RCTPromiseRejectBlock
+  ) {
+    let options = TrackOptions(after: after, first: first, sortBy: sortBy, directory: directory)
+    MediaPlayerQueue.shared.async {
+      do {
+        try Self.ensureAuthorized()
+        let result = try TrackQuery.getPaginatedTracks(filter: .artist(artistId), options: options)
+        resolve(result.toDictionary())
+      } catch {
+        Self.rejectError(error, fallbackCode: "QUERY_ERROR", fallbackMessage: "Failed to query tracks by artist", reject: reject)
+      }
     }
   }
 
-  @objc public func getAlbumsByArtistAsync(_ artistId: String, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
-    do {
-      try ensureAuthorized()
-      let albums = GetAlbumsByArtistQuery.getAlbumsByArtist(artistId: artistId)
-      resolve(albums.map { $0.toDictionary() })
-    } catch {
-      rejectError(error, fallbackCode: "QUERY_ERROR", fallbackMessage: "Failed to query albums by artist", reject: reject)
+  @objc
+  public func getAlbumsAsync(
+    first: Int,
+    after: String?,
+    sortBy: NSArray,
+    resolve: @escaping RCTPromiseResolveBlock,
+    reject: @escaping RCTPromiseRejectBlock
+  ) {
+    let options = AlbumOptions(after: after, first: first, sortBy: sortBy)
+    MediaPlayerQueue.shared.async {
+      do {
+        try Self.ensureAuthorized()
+        let result = try GetAlbumsQuery.getAlbums(options: options)
+        resolve(result.toDictionary())
+      } catch {
+        Self.rejectError(error, fallbackCode: "QUERY_ERROR", fallbackMessage: "Failed to query albums", reject: reject)
+      }
     }
   }
 
-  @objc public func getArtistsAsync(first: Int, after: String?, sortBy: NSArray, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
-    do {
-      try ensureAuthorized()
-      let options = ArtistOptions(after: after, first: first, sortBy: sortBy)
-      let result = try GetArtistsQuery.getArtists(options: options)
-      resolve(result.toDictionary())
-    } catch {
-      rejectError(error, fallbackCode: "QUERY_ERROR", fallbackMessage: "Failed to query artists", reject: reject)
+  @objc
+  public func getAlbumsByArtistAsync(
+    _ artistId: String,
+    resolve: @escaping RCTPromiseResolveBlock,
+    reject: @escaping RCTPromiseRejectBlock
+  ) {
+    MediaPlayerQueue.shared.async {
+      do {
+        try Self.ensureAuthorized()
+        let albums = GetAlbumsQuery.getAlbumsByArtist(artistId: artistId)
+        resolve(albums.map { $0.toDictionary() })
+      } catch {
+        Self.rejectError(error, fallbackCode: "QUERY_ERROR", fallbackMessage: "Failed to query albums by artist", reject: reject)
+      }
     }
   }
 
-  private func ensureAuthorized() throws {
+  @objc
+  public func getArtistsAsync(
+    first: Int,
+    after: String?,
+    sortBy: NSArray,
+    resolve: @escaping RCTPromiseResolveBlock,
+    reject: @escaping RCTPromiseRejectBlock
+  ) {
+    let options = ArtistOptions(after: after, first: first, sortBy: sortBy)
+    MediaPlayerQueue.shared.async {
+      do {
+        try Self.ensureAuthorized()
+        let result = try GetArtistsQuery.getArtists(options: options)
+        resolve(result.toDictionary())
+      } catch {
+        Self.rejectError(error, fallbackCode: "QUERY_ERROR", fallbackMessage: "Failed to query artists", reject: reject)
+      }
+    }
+  }
+
+  private static func ensureAuthorized() throws {
     guard MPMediaLibrary.authorizationStatus() == .authorized else {
       throw MusicLibraryError.permissionDenied
     }
   }
 
-  private func rejectError(_ error: Error, fallbackCode: String, fallbackMessage: String, reject: RCTPromiseRejectBlock) {
+  private static func rejectError(_ error: Error, fallbackCode: String, fallbackMessage: String, reject: RCTPromiseRejectBlock) {
     if let musicLibraryError = error as? MusicLibraryError {
       reject(musicLibraryError.code, musicLibraryError.localizedDescription, musicLibraryError)
       return

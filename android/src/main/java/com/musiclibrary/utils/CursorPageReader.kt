@@ -25,8 +25,22 @@ internal fun <T> readCursorPage(
     canReadCurrent = moveToNext()
   }
 
+  var hasNextPage = false
+  while (canReadCurrent && !isAfterLast()) {
+    val hasValidRow = try {
+      readItem() != null
+    } catch (_: Exception) {
+      false
+    }
+    if (hasValidRow) {
+      hasNextPage = true
+      break
+    }
+    canReadCurrent = moveToNext()
+  }
+
   return CursorPage(
     items = items,
-    hasNextPage = !isAfterLast(),
+    hasNextPage = hasNextPage,
   )
 }

@@ -35,7 +35,15 @@ export default defineConfig([
   {
     ignores: [
       'node_modules/',
-      'lib/'
+      'lib/',
+      'android/build/',
+      'example/android/build/',
+      'example/android/app/build/',
+      'example/ios/build/',
+      'docs/build/',
+      'docs/out/',
+      'docs/.docusaurus/',
+      'docs/.yarn/',
     ],
   },
 ]);
