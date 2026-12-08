@@ -1,5 +1,9 @@
 ENV['RCT_NEW_ARCH_ENABLED'] = '1'
 
+# The CLI sets this flag during automatic pod installs. React Native 0.79 also
+# uses it to skip Codegen, which can leave a podspec pointing into DerivedData.
+ENV.delete('RCT_IGNORE_PODS_DEPRECATION')
+
 # Transform this into a `node_require` generic function:
 def node_require(script)
   # Resolve script with node to allow for hoisting
