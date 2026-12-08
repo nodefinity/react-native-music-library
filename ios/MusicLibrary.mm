@@ -1,6 +1,8 @@
 #import "MusicLibrary.h"
 #import "MusicLibrary-Swift.h"
 
+extern "C" void MusicLibraryRegisterSDWebImageArtworkLoaderIfAvailable(void);
+
 static NSArray *NSArrayFromSortByVector(facebook::react::LazyVector<JS::NativeMusicLibrary::InternalSortByValue> sortByVector) {
   NSMutableArray *sortBy = [NSMutableArray array];
 
@@ -22,6 +24,7 @@ static NSArray *NSArrayFromSortByVector(facebook::react::LazyVector<JS::NativeMu
 - (instancetype)init {
   if (self = [super init]) {
     musicLibrary = [MusicLibraryImpl new];
+    MusicLibraryRegisterSDWebImageArtworkLoaderIfAvailable();
   }
   return self;
 }
