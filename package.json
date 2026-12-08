@@ -1,6 +1,6 @@
 {
   "name": "@nodefinity/react-native-music-library",
-  "version": "0.10.3",
+  "version": "0.10.4",
   "description": "A React Native local music library for Android and iOS with tracks, albums, artists, artwork, lyrics, and audio metadata.",
   "main": "./lib/module/index.js",
   "types": "./lib/typescript/src/index.d.ts",
